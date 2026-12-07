@@ -375,6 +375,42 @@ function Stats({ stats }) {
   )
 }
 
+/* ---------- How to play (FR-17): the same rules as backend/evaluate.py ---------- */
+
+const RULES = [
+  ['Rarity', 'Common, Uncommon, Rare or Legendary.', 'Close means one tier away, like Uncommon next to Rare.'],
+  ['Cost', 'The price in the shop.', 'Close means within $2. An arrow points toward the answer’s price.'],
+  ['Type', 'What the joker mostly gives: Chips, Mult, XMult, Chips and Mult, Economy, Retrigger or Effect.',
+    'Close means the same family: Mult with XMult, or Chips and Mult with Chips or Mult.'],
+  ['Activation', 'When it triggers, like On Scored, On Held or Independent.', 'Only exact or no match.'],
+  ['Scales', 'Whether it grows stronger over a run.', 'Only exact or no match.'],
+  ['Unlock', 'How you unlock it, or Available from start.', 'Close means both need unlocking, but in different ways.'],
+]
+
+function Rules() {
+  return (
+    <>
+      <p className="rules-intro">
+        Find the hidden joker in 8 guesses. Pick any joker and each of its six attributes is marked against the
+        answer.
+      </p>
+      <ul className="kinds">
+        <li className="tile exact"><PixelIcon name="exact" /> Exact: the same as the answer.</li>
+        <li className="tile partial"><PixelIcon name="partial" /> Close: near the answer, but not the same.</li>
+        <li className="tile none"><PixelIcon name="none" /> No match: not the same and not close.</li>
+      </ul>
+      <dl className="rules">
+        {RULES.map(([label, what, close]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{what} {close}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  )
+}
+
 /* ---------- Share grid: colours and guess count only, never a joker name (FR-15) ---------- */
 
 const SQUARES = { exact: '🟩', partial: '🟨', none: '⬛' }
@@ -421,6 +457,7 @@ export default function App() {
   const statsRef = useRef(null)
   const [pastPuzzles, setPastPuzzles] = useState(null)
   const archiveRef = useRef(null)
+  const rulesRef = useRef(null)
   const win = guesses.find((g) => g.solved)
   const loss = guesses.find((g) => g.lost)
   const resultRef = useRef(null)
@@ -442,6 +479,17 @@ export default function App() {
       })
       .catch((err) => setLoadError(err.message))
   }, [token])
+
+  // Show the rules once on a first visit; after that they stay one click away.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('balatdle-rules-seen')) return
+      localStorage.setItem('balatdle-rules-seen', '1')
+    } catch {
+      return // storage blocked: don't pop the rules up on every visit
+    }
+    rulesRef.current.showModal()
+  }, [])
 
   // Disabling the field drops keyboard focus, so move it to the result instead.
   useEffect(() => {
@@ -486,6 +534,9 @@ export default function App() {
           <p className="meta">{loadError ??
               (puzzle ? `${old ? 'Archive · ' : ''}Puzzle #${puzzle.number} · ${formatDay(puzzle.date)}` : 'Loading the puzzle…')}</p>
           <nav className="toolbar" aria-label="Game menu">
+            <button type="button" className="chip" onClick={() => rulesRef.current.showModal()}>
+              How to play
+            </button>
             <button type="button" className="chip" onClick={() => statsRef.current.showModal()} disabled={!stats}>
               Stats
             </button>
@@ -499,6 +550,10 @@ export default function App() {
             )}
           </nav>
         </header>
+
+        <Panel id="rules" title="How to play" panelRef={rulesRef}>
+          <Rules />
+        </Panel>
 
         <Panel id="stats" title="Your stats" panelRef={statsRef}>
           {stats && <Stats stats={stats} />}
