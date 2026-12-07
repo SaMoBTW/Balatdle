@@ -1,0 +1,75 @@
+@startuml
+' Balatdle use-case diagram
+!include ../style.iuml
+top to bottom direction
+skinparam defaultFontSize 16
+skinparam nodesep 40
+skinparam ranksep 70
+skinparam actor {
+  BackgroundColor white
+  BorderColor #102A43
+  FontSize 16
+  FontColor #102A43
+}
+skinparam usecase {
+  BackgroundColor #EEF3F9
+  BorderColor #334E68
+  BorderThickness 1.2
+  FontSize 15
+  FontColor #102A43
+}
+skinparam rectangle {
+  BackgroundColor #FCFDFE
+  BorderColor #102A43
+  BorderThickness 1.6
+  FontSize 19
+  FontStyle bold
+  FontColor #102A43
+}
+
+title Balatdle: use cases
+
+actor "Player" as PLAYER
+actor "Administrator" as ADMIN
+actor "Clock" as CLOCK
+
+rectangle "Balatdle" {
+  usecase "Seed Joker Roster" as UC_SEED
+  usecase "Schedule Daily Puzzle" as UC_SCHEDULE
+  usecase "Advance to Next Puzzle" as UC_ADVANCE
+  usecase "View Rules" as UC_RULES
+  usecase "Share Result" as UC_SHARE
+  usecase "Play Archived Puzzle" as UC_ARCHIVE
+  usecase UC_PLAY as "Play Daily Puzzle
+  --
+  extension points:
+  round over
+  any time"
+  usecase "View Statistics" as UC_STATS
+  usecase "Submit Guess" as UC_GUESS
+  usecase "Identify Returning Player" as UC_IDENT
+  usecase "Validate Joker Name" as UC_VALIDATE
+  usecase "Evaluate Guess" as UC_EVAL
+}
+
+' actor associations: plain lines, standard UML
+PLAYER -- UC_PLAY
+PLAYER -- UC_ARCHIVE
+PLAYER -- UC_STATS
+ADMIN -- UC_SEED
+ADMIN -- UC_SCHEDULE
+CLOCK -- UC_ADVANCE
+
+' includes, ordered so each included case sits beside its base
+UC_PLAY ..> UC_IDENT : <<include>>
+UC_STATS ..> UC_IDENT : <<include>>
+UC_ARCHIVE ..> UC_IDENT : <<include>>
+UC_PLAY ..> UC_GUESS : <<include>>
+UC_ARCHIVE ..> UC_GUESS : <<include>>
+UC_GUESS ..> UC_VALIDATE : <<include>>
+UC_GUESS ..> UC_EVAL : <<include>>
+
+' extends: conditional behaviour, reached through the base use case
+UC_SHARE ..> UC_PLAY : <<extend>>
+UC_RULES ..> UC_PLAY : <<extend>>
+@enduml
