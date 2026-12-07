@@ -1,0 +1,41 @@
+' Shared look for every Balatdle diagram. Each .puml file pulls this in with !include.
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam ArrowColor #243B53
+skinparam ArrowThickness 1.1
+skinparam ArrowFontSize 13
+skinparam ArrowFontColor #243B53
+skinparam TitleFontSize 21
+skinparam TitleFontStyle bold
+skinparam TitleFontColor #102A43
+skinparam NoteBackgroundColor #FDF3E7
+skinparam NoteBorderColor #9C6F19
+skinparam NoteFontSize 13
+skinparam NoteFontColor #6B4A0F
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #EEF3F9
+  BorderColor #334E68
+  BorderThickness 1.3
+  FontSize 15
+  FontColor #102A43
+  AttributeFontSize 13
+  AttributeFontColor #243B53
+  StereotypeFontSize 12
+  BackgroundColor<<table>> #E8F5EE
+  BorderColor<<table>> #2F7A55
+  BackgroundColor<<dataType>> #FDF3E7
+  BorderColor<<dataType>> #9C6F19
+  BackgroundColor<<enumeration>> #FDF3E7
+  BorderColor<<enumeration>> #9C6F19
+  BackgroundColor<<boundary>> #F4F0FA
+  BorderColor<<boundary>> #5B4A8A
+  BackgroundColor<<utility>> #F0F4F8
+}
+skinparam package {
+  BorderColor #9FB3C8
+  FontColor #334E68
+  FontSize 15
+}

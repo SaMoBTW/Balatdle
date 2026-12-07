@@ -46,9 +46,11 @@ The user interface will be built with React. This lets me build each piece as a 
 
 The backend will be a REST API written in Python with Flask. Python is easy to use, and this project only needs a few endpoints:
 
-- get the current day’s puzzle
-- check a submitted guess on the server
-- return player statistics
+- `GET /api/puzzle` gets the current day’s puzzle, or a past one with `?date=`
+- `GET /api/archive` lists the past puzzles
+- `GET /api/jokers` lists every joker’s name for the suggestions
+- `POST /api/guess` checks a submitted guess on the server
+- `POST /api/progress` returns a player’s guesses so far and their statistics
 
 ### Database
 
@@ -62,9 +64,12 @@ There will be four tables:
 - guesses: records each attempt
 
 PostgreSQL works well here because it enforces the relationships between those tables for me. Foreign keys, unique constraints, and value checks are written once in the schema instead of being repeated in application code. It also has real date and boolean types, which the puzzle date and the scaling flag both need.
+
 ## Running locally
 
-The backend needs PostgreSQL and Python 3. On a Mac with Homebrew:
+You need PostgreSQL 17, Python 3.9 or newer, and Node.js 20.19 or newer (for Vite). Get the code by cloning the repository or by downloading the zip from GitHub and unzipping it, then open a terminal in the project folder. Every new terminal below starts in that folder too.
+
+On a Mac with Homebrew, set up the database first:
 
 ```bash
 brew install postgresql@17
@@ -99,9 +104,17 @@ npm install
 npm run dev
 ```
 
-The game is then at http://localhost:5173, and the frontend forwards its `/api` requests to the backend.
+The game is then at http://localhost:5173, and the frontend forwards its `/api` requests to the backend. Both terminals have to stay open while you play.
 
-To run the tests, which use a separate database:
+On a fresh install the archive is empty, since the schedule starts today. Each day that passes adds one puzzle to it.
+
+A database made before streaks were added (US-7) is missing one column. This adds it, and does nothing if it is already there:
+
+```bash
+psql -d balatdle -c "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_win_date DATE"
+```
+
+To run the tests, which use a separate database, open a new terminal:
 
 ```bash
 createdb balatdle_test

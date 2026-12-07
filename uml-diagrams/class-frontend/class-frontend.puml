@@ -1,0 +1,119 @@
+@startuml
+' Balatdle class diagram, frontend: the React components in frontend/src/App.jsx.
+' Each function component is drawn as a class with the <<component>> stereotype:
+' props and state are its attributes, and its event handlers are its operations.
+!include ../style.iuml
+skinparam linetype ortho
+skinparam nodesep 50
+skinparam ranksep 70
+hide circle
+hide empty members
+
+title Balatdle frontend: React components
+
+class main <<module>> {
+  + createRoot(#root).render(<App />)
+}
+
+class App <<component>> {
+  - puzzle : Puzzle
+  - jokers : list[Joker]
+  - guesses : list[GuessResult]
+  - stats : Stats
+  - pastPuzzles : list[Puzzle]
+  - message : str
+  - loadError : str
+  - statsRef, archiveRef, rulesRef : dialog ref
+  --
+  + guess(name : str) : Promise<bool>
+  + openArchive()
+}
+
+class JokerPicker <<component>> {
+  + label : str
+  + jokers : list[Joker]
+  + guessed : list[str]
+  + left : int | null
+  + disabled : bool
+  + onGuess : (name) => Promise<bool>
+  - text : str
+  - open : bool
+  - active : int
+  - sending : bool
+  --
+  - send(name : str)
+  - onKeyDown(e : KeyboardEvent)
+}
+
+class GuessCard <<component>> {
+  + guess : GuessResult
+}
+
+class Panel <<component>> {
+  + id : str
+  + title : str
+  + panelRef : dialog ref
+  + children
+}
+
+class Stats <<component>> {
+  + stats : Stats
+}
+
+class Rules <<component>> {
+  RULES : six attributes with their close rules
+}
+
+class Share <<component>> {
+  + text : str
+  - status : str
+  --
+  - copy()
+}
+
+class Swirl <<component>> {
+  WebGL background, still when
+  reduced motion is on
+}
+
+class Sprite <<component>> {
+  + name : str
+  + size : "card" | "thumb"
+}
+
+class PixelIcon <<component>> {
+  + name : exact | partial | none | higher | lower
+}
+
+class helpers <<utility>> {
+  + DATE : str | null  (from ?date=)
+  + playerToken() : str
+  + getJson(url, options) : Promise<object>
+  + slug(name) : str
+  + fold(text) : str
+  + formatDay(iso) : str
+  + shareText(puzzle, guesses, solved) : str
+}
+
+class "Flask API" as API <<boundary>> {
+  GET /api/puzzle
+  GET /api/archive
+  GET /api/jokers
+  POST /api/progress
+  POST /api/guess
+}
+
+main --> App : renders
+App *-- "1" Swirl
+App *-- "1" JokerPicker
+App *-- "0..8" GuessCard
+App *-- "3" Panel : How to play, Stats, Archive
+App *-- "0..1" Share
+Panel o-- "0..1" Rules
+Panel o-- "0..1" Stats
+JokerPicker --> "0..8" Sprite : suggestions
+GuessCard --> "1" Sprite
+GuessCard --> "6..12" PixelIcon
+App ..> helpers : uses
+App ..> API : fetch (JSON)
+@enduml

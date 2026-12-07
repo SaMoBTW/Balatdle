@@ -1,0 +1,190 @@
+@startuml
+' Balatdle class diagram, backend: the Python modules in backend/ and the tables in schema.sql.
+' Python modules are drawn as classes with the <<module>> stereotype; their functions are the operations.
+!include ../style.iuml
+skinparam linetype ortho
+skinparam nodesep 60
+skinparam ranksep 70
+hide circle
+hide empty members
+
+title Balatdle backend: modules, response data and tables
+
+package "API (Flask)" {
+  class app <<module>> {
+    + MAX_GUESSES : int = 8
+    + GUESS_LIMIT : int = 5
+    + GUESS_WINDOW : float = 10.0
+    - recent_guesses : dict[str, list[float]]
+    --
+    + today(now : datetime = None) : date
+    + puzzle_day(value : str) : date | None
+    + no_puzzle(day : date) : Response
+    + too_fast(token : str) : bool
+    + roster() : dict[str, dict] {cached}
+    + token_from(body : dict) : str | None
+    + player_id(conn, token : str) : int
+    + joker_by_id(joker_id : int) : dict
+    + result(joker : dict, number : int, answer_id : int) : GuessResult
+    + stats(conn, user_id : int, day : date) : Stats
+    + record_round(conn, user_id : int, day : date, won : bool)
+    .. HTTP endpoints ..
+    + puzzle() : GET /api/puzzle?date=
+    + archive() : GET /api/archive
+    + jokers() : GET /api/jokers
+    + progress() : POST /api/progress
+    + guess() : POST /api/guess
+  }
+
+  class evaluate <<module>> {
+    + RARITIES : list[str]
+    + EFFECT_FAMILIES : set[frozenset]
+    + STARTER : str
+    + COST_RANGE : int = 2
+    --
+    + level(exact : bool, partial : bool = False) : MatchLevel
+    + compare(guessed : dict, answer : dict) : list[AttributeFeedback]
+  }
+
+  class db <<module>> {
+    + connect(**kwargs) : Connection
+  }
+}
+
+package "Admin scripts" {
+  class seed <<module>> {
+    + ROSTER : Path
+    + COLUMNS : tuple[str]
+    --
+    + seed(conn, roster : list[dict]) : int
+    + main()
+  }
+
+  class schedule <<module>> {
+    + GAP : int = 100
+    --
+    + schedule(conn, start : date, days : int, rng = random) : int
+  }
+
+  class fetch_sprites <<module>> {
+    + slug(name : str) : str
+    + get(url : str) : bytes
+    + main()
+  }
+
+  class "jokers.json" as JSON <<dataType>> {
+    150 jokers with their six attributes
+    and effect text
+  }
+}
+
+package "JSON sent to the browser" {
+  class GuessResult <<dataType>> {
+    + name : str
+    + number : int
+    + solved : bool
+    + lost : bool
+    + feedback : list[AttributeFeedback]
+    + answer : str [0..1]
+    + stats : Stats [0..1]
+  }
+
+  class AttributeFeedback <<dataType>> {
+    + attribute : str
+    + value : str | int | bool
+    + match : MatchLevel
+    + direction : CostDirection [0..1]
+  }
+
+  class Stats <<dataType>> {
+    + played : int
+    + won : int
+    + win_percent : int
+    + current_streak : int
+    + max_streak : int
+  }
+
+  enum MatchLevel <<enumeration>> {
+    exact
+    partial
+    none
+  }
+
+  enum CostDirection <<enumeration>> {
+    higher
+    lower
+  }
+}
+
+package "PostgreSQL tables" as tables {
+  class jokers <<table>> {
+    + id : int {PK}
+    + name : text {unique}
+    + rarity : text
+    + cost : int
+    + effect_type : text
+    + activation : text
+    + scales : bool
+    + unlock_method : text
+    + effect : text
+  }
+
+  class daily_puzzles <<table>> {
+    + puzzle_date : date {PK}
+    + joker_id : int {FK}
+  }
+
+  class users <<table>> {
+    + id : int {PK}
+    + token : text {unique}
+    + created_at : timestamptz
+    + current_streak : int
+    + max_streak : int
+    + games_played : int
+    + games_won : int
+    + last_win_date : date
+  }
+
+  class guesses <<table>> {
+    + id : int {PK}
+    + user_id : int {FK}
+    + puzzle_date : date {FK}
+    + joker_id : int {FK}
+    + guess_number : int
+    + is_correct : bool
+    + created_at : timestamptz
+  }
+}
+
+' module dependencies
+app ..> evaluate : compare()
+app ..> db : connect()
+seed ..> db : connect()
+schedule ..> db : connect()
+schedule ..> app : today()
+seed ..> JSON : reads
+fetch_sprites ..> JSON : reads
+
+' what the API builds
+app ..> GuessResult : builds
+app ..> Stats : builds
+evaluate ..> AttributeFeedback : creates
+GuessResult *-- "6" AttributeFeedback
+GuessResult o-- "0..1" Stats
+AttributeFeedback --> "1" MatchLevel
+AttributeFeedback --> "0..1" CostDirection
+
+' data access
+app ..> users : reads / writes
+app ..> guesses : reads / writes
+app ..> daily_puzzles : reads
+app ..> jokers : roster() reads once
+seed ..> jokers : upserts
+schedule ..> daily_puzzles : inserts
+
+' foreign keys
+daily_puzzles "0..*" --> "1" jokers : answer
+guesses "0..*" --> "1" users : made by
+guesses "0..*" --> "1" daily_puzzles : for
+guesses "0..*" --> "1" jokers : guessed
+@enduml

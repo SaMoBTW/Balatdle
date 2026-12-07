@@ -1,0 +1,103 @@
+@startuml
+' Balatdle sequence diagram: submit a guess (POST /api/guess), as the code in
+' frontend/src/App.jsx and backend/app.py actually runs it.
+!include ../style.iuml
+skinparam defaultFontSize 15
+skinparam sequence {
+  ArrowColor #243B53
+  ArrowThickness 1.1
+  LifeLineBorderColor #829AB1
+  LifeLineBackgroundColor #D9E2EC
+  ParticipantBorderColor #334E68
+  ParticipantBackgroundColor #EEF3F9
+  ParticipantFontSize 15
+  ParticipantFontColor #102A43
+  ParticipantBorderThickness 1.3
+  ActorBorderColor #102A43
+  ActorBackgroundColor white
+  ActorFontSize 15
+  ActorFontColor #102A43
+  GroupBorderColor #334E68
+  GroupBackgroundColor #F0F4F8
+  GroupHeaderFontSize 14
+  GroupHeaderFontColor #102A43
+}
+skinparam databaseBackgroundColor #EEF3F9
+skinparam databaseBorderColor #334E68
+
+title Balatdle: submit a guess and receive feedback
+hide footbox
+
+actor "Player" as PLAYER
+participant "JokerPicker" as PICK
+participant "App" as UI
+participant "app.py\n(Flask)" as API
+participant "evaluate.py" as EVAL
+database "PostgreSQL" as DB
+
+PLAYER -> PICK : type part of a name
+PICK -> PICK : filter jokers in memory\n(fold, up to 8 matches)
+PICK --> PLAYER : suggestions with sprites
+
+PLAYER -> PICK : Enter, a click, or Guess
+PICK -> UI : onGuess(name)
+activate UI
+UI -> API : POST /api/guess\n{token, name, date}
+activate API
+API -> API : token_from(body)
+API -> API : too_fast(token)
+
+alt more than 5 tries in 10 seconds
+  API --> UI : 429 slow down
+
+else name not in roster()
+  note over API : roster() is cached in memory,\nso a bad name never touches the database
+  API --> UI : 400 not a joker
+
+else a real joker
+  API -> API : puzzle_day(date)
+  API -> DB : SELECT joker_id FROM daily_puzzles\nWHERE puzzle_date = day
+  DB --> API : answer id
+  API -> DB : player_id(): INSERT INTO users (token)\nON CONFLICT ... RETURNING id
+  DB --> API : user id
+  API -> DB : already solved? guesses used? same joker before?
+  DB --> API : counts
+
+  alt round over, 8 guesses used, or a repeat
+    API --> UI : 409 with the reason
+
+  else guess allowed
+    API -> DB : INSERT INTO guesses ... RETURNING guess_number
+    DB --> API : number
+    API -> API : result(joker, number, answer_id)
+    API -> EVAL : compare(guessed, answer)
+    activate EVAL
+    loop six attributes
+      EVAL -> EVAL : level(exact, partial)
+    end
+    EVAL --> API : six AttributeFeedback
+    deactivate EVAL
+
+    opt solved or eighth miss, and the date is today
+      API -> DB : record_round(): UPDATE users\nSET games_played, streak, last_win_date
+      API -> DB : stats(): SELECT from users
+      DB --> API : Stats
+    end
+    API --> UI : 201 GuessResult
+    note right of API
+      The answer's name is only sent once
+      the round is over (NFR-1). An archive
+      round never touches the streak.
+    end note
+  end
+end
+deactivate API
+
+alt 201
+  UI -> UI : add the guess, update stats
+  UI --> PLAYER : new GuessCard with six tiles,\nand the result card with Share when the round ends
+else 4xx
+  UI --> PLAYER : show the error message
+end
+deactivate UI
+@enduml
