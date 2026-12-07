@@ -369,6 +369,39 @@ function Stats({ stats }) {
   )
 }
 
+/* ---------- Share grid: colours and guess count only, never a joker name (FR-15) ---------- */
+
+const SQUARES = { exact: '🟩', partial: '🟨', none: '⬛' }
+
+// guesses arrive newest first; the grid reads oldest first, like the round was played.
+function shareText(puzzle, guesses, solved) {
+  const rows = guesses.slice().reverse().map((g) => g.feedback.map((f) => SQUARES[f.match]).join(''))
+  return [`Balatdle #${puzzle.number} ${solved ? guesses.length : 'X'}/${puzzle.max_guesses}`, '', ...rows].join('\n')
+}
+
+function Share({ text }) {
+  const [status, setStatus] = useState('')
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setStatus('Copied. Paste it anywhere.')
+    } catch {
+      setStatus('Could not copy. Select the grid and copy it by hand.')
+    }
+  }
+
+  return (
+    <div className="share">
+      <pre className="share-grid" aria-hidden="true">{text}</pre>
+      <button type="button" className="chip" onClick={copy}>
+        Copy result
+      </button>
+      <p className="share-status" role="status">{status}</p>
+    </div>
+  )
+}
+
 /* ---------- Page ---------- */
 
 export default function App() {
@@ -464,6 +497,7 @@ export default function App() {
                 Today’s joker was <strong>{win.name}</strong>, and you found it in {win.number}{' '}
                 {win.number === 1 ? 'guess' : 'guesses'}.
               </p>
+              <Share text={shareText(puzzle, guesses, true)} />
             </div>
           </section>
         )}
@@ -476,6 +510,7 @@ export default function App() {
               <p>
                 Today’s joker was <strong>{loss.answer}</strong>. A new puzzle comes out at midnight UTC.
               </p>
+              <Share text={shareText(puzzle, guesses, false)} />
             </div>
           </section>
         )}
