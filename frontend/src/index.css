@@ -81,7 +81,7 @@ h1 {
   font-size: 1.05rem;
 }
 
-.toolbar { display: flex; justify-content: center; gap: 0.6rem; margin-top: 0.9rem; }
+.toolbar { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin-top: 0.9rem; }
 
 .chip {
   padding: 0.3rem 0.9rem;
@@ -161,6 +161,13 @@ h1 {
 .archive a:hover, .archive a[aria-current] { color: var(--gold); }
 .archive-number { color: var(--gold); font-weight: 700; }
 a.chip { text-decoration: none; }
+
+.rules-intro { margin: 0 0 0.8rem; }
+.kinds { display: grid; gap: 0.5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.kinds .tile { flex-direction: row; align-items: center; gap: 0.5rem; padding: 0.45rem 0.7rem; border-radius: 0.6rem; }
+.rules { display: grid; gap: 0.6rem; margin: 0; }
+.rules dt { color: var(--gold); font-weight: 700; }
+.rules dd { margin: 0; color: var(--muted); font-size: 0.95rem; }
 .stats dt { font-size: 0.85rem; color: var(--muted); }
 
 /* ---------- Guess field and suggestions ---------- */
