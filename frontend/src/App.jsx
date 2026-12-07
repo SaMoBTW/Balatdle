@@ -31,6 +31,12 @@ async function getJson(url, options) {
   return body
 }
 
+// ?date=YYYY-MM-DD opens a past puzzle from the archive; no date means today's.
+const DATE = new URLSearchParams(window.location.search).get('date')
+
+const formatDay = (iso) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' })
+
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /* ---------- Pixel icons: drawn on a 7x7 grid so they match the pixel type ---------- */
@@ -163,7 +169,7 @@ function Sprite({ name, size = 'card' }) {
 
 /* ---------- Guess field with pictured suggestions (ARIA combobox) ---------- */
 
-function JokerPicker({ jokers, guessed, left, disabled, onGuess }) {
+function JokerPicker({ label, jokers, guessed, left, disabled, onGuess }) {
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -214,7 +220,7 @@ function JokerPicker({ jokers, guessed, left, disabled, onGuess }) {
   return (
     <div className="picker">
       <div className="picker-head">
-        <label htmlFor="guess">Guess today’s joker</label>
+        <label htmlFor="guess">{label}</label>
         {left !== null && (
           <span className={`left${left <= 2 ? ' low' : ''}`}>
             {left} {left === 1 ? 'guess' : 'guesses'} left
@@ -413,6 +419,8 @@ export default function App() {
   const [message, setMessage] = useState('')
   const [stats, setStats] = useState(null)
   const statsRef = useRef(null)
+  const [pastPuzzles, setPastPuzzles] = useState(null)
+  const archiveRef = useRef(null)
   const win = guesses.find((g) => g.solved)
   const loss = guesses.find((g) => g.lost)
   const resultRef = useRef(null)
@@ -422,9 +430,10 @@ export default function App() {
     const progress = getJson('/api/progress', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, date: DATE }),
     })
-    Promise.all([getJson('/api/puzzle'), getJson('/api/jokers'), progress])
+    const puzzleUrl = DATE ? `/api/puzzle?date=${encodeURIComponent(DATE)}` : '/api/puzzle'
+    Promise.all([getJson(puzzleUrl), getJson('/api/jokers'), progress])
       .then(([p, j, saved]) => {
         setPuzzle(p)
         setJokers(j.jokers)
@@ -445,7 +454,7 @@ export default function App() {
       const saved = await getJson('/api/guess', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, name }),
+        body: JSON.stringify({ token, name, date: DATE }),
       })
       setGuesses((prev) => [{ ...saved, fresh: !prefersReducedMotion() }, ...prev])
       if (saved.stats) setStats(saved.stats) // sent once the round is over
@@ -456,7 +465,17 @@ export default function App() {
     }
   }
 
-  const day = puzzle && new Date(`${puzzle.date}T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' })
+  async function openArchive() {
+    try {
+      if (!pastPuzzles) setPastPuzzles((await getJson('/api/archive')).puzzles)
+      archiveRef.current.showModal()
+    } catch (err) {
+      setMessage(err.message)
+    }
+  }
+
+  const old = puzzle?.archive
+  const whose = old ? 'This puzzle’s' : 'Today’s'
 
   return (
     <>
@@ -464,11 +483,20 @@ export default function App() {
       <main>
         <header>
           <h1>Balatdle</h1>
-          <p className="meta">{loadError ?? (puzzle ? `Puzzle #${puzzle.number} · ${day}` : 'Loading today’s puzzle…')}</p>
+          <p className="meta">{loadError ??
+              (puzzle ? `${old ? 'Archive · ' : ''}Puzzle #${puzzle.number} · ${formatDay(puzzle.date)}` : 'Loading the puzzle…')}</p>
           <nav className="toolbar" aria-label="Game menu">
             <button type="button" className="chip" onClick={() => statsRef.current.showModal()} disabled={!stats}>
               Stats
             </button>
+            <button type="button" className="chip" onClick={openArchive}>
+              Archive
+            </button>
+            {DATE && (
+              <a className="chip" href="/">
+                Today’s puzzle
+              </a>
+            )}
           </nav>
         </header>
 
@@ -477,7 +505,25 @@ export default function App() {
           <p className="panel-note">A streak counts days in a row that you solved. A loss or a missed day starts it over.</p>
         </Panel>
 
+        <Panel id="archive" title="Past puzzles" panelRef={archiveRef}>
+          {pastPuzzles?.length ? (
+            <ol className="archive">
+              {pastPuzzles.map((p) => (
+                <li key={p.date}>
+                  <a href={`?date=${p.date}`} aria-current={p.date === DATE ? 'page' : undefined}>
+                    <span className="archive-number">#{p.number}</span> {formatDay(p.date)}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p>No past puzzles yet. Come back tomorrow.</p>
+          )}
+          <p className="panel-note">Archive rounds play the same way but don’t change your stats or streak.</p>
+        </Panel>
+
         <JokerPicker
+          label={old ? 'Guess the joker' : 'Guess today’s joker'}
           jokers={jokers}
           guessed={guesses.map((g) => g.name)}
           left={win || loss ? null : left}
@@ -494,7 +540,7 @@ export default function App() {
             <div>
               <h2 id="result-title">Solved</h2>
               <p>
-                Today’s joker was <strong>{win.name}</strong>, and you found it in {win.number}{' '}
+                {whose} joker was <strong>{win.name}</strong>, and you found it in {win.number}{' '}
                 {win.number === 1 ? 'guess' : 'guesses'}.
               </p>
               <Share text={shareText(puzzle, guesses, true)} />
@@ -508,7 +554,7 @@ export default function App() {
             <div>
               <h2 id="result-title">Out of guesses</h2>
               <p>
-                Today’s joker was <strong>{loss.answer}</strong>. A new puzzle comes out at midnight UTC.
+                {whose} joker was <strong>{loss.answer}</strong>. A new puzzle comes out at midnight UTC.
               </p>
               <Share text={shareText(puzzle, guesses, false)} />
             </div>

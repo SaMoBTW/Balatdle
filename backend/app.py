@@ -2,7 +2,9 @@
 
 Usage:  .venv/bin/flask --app app run --port 5001
 """
-from datetime import datetime, timedelta, timezone
+import time
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import Flask, jsonify, request
@@ -14,11 +16,47 @@ from evaluate import compare
 app = Flask(__name__)
 
 MAX_GUESSES = 8  # a round ends on a win or after this many guesses
+GUESS_LIMIT, GUESS_WINDOW = 5, 10.0  # at most 5 guesses per player token in any 10 seconds (NFR-3)
+# ponytail: kept in this process's memory, so it resets on restart and each server process counts
+# on its own. Move it to the database or Redis if the API ever runs as more than one process.
+recent_guesses = defaultdict(list)
+
+# A puzzle's number counts days from the first scheduled puzzle, which is #1.
+NUMBER = "puzzle_date - (SELECT min(puzzle_date) FROM daily_puzzles) + 1"
 
 
 def today(now=None):
     """The puzzle date. It rolls over at 00:00 UTC, so every player changes day at the same moment."""
     return (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+
+
+def puzzle_day(value):
+    """The date a request is for: today when none is given, or an earlier day from the archive.
+    Future dates are refused so a scheduled answer can never be played early. None means invalid."""
+    if value is None:
+        return today()
+    try:
+        day = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return day if day <= today() else None
+
+
+def no_puzzle(day):
+    if day == today():
+        return jsonify(error="No puzzle is scheduled for today."), 503
+    return jsonify(error="There is no puzzle for that date."), 404
+
+
+def too_fast(token):
+    """Record a guess attempt and say whether this token is over the limit (NFR-3)."""
+    now = time.monotonic()
+    recent = [t for t in recent_guesses[token] if now - t < GUESS_WINDOW]
+    recent_guesses[token] = recent
+    if len(recent) >= GUESS_LIMIT:
+        return True
+    recent.append(now)
+    return False
 
 
 @lru_cache(maxsize=None)
@@ -32,15 +70,25 @@ def roster():
 
 @app.get("/api/puzzle")
 def puzzle():
-    day = today()
+    """Today's puzzle, or a past one with ?date=YYYY-MM-DD."""
+    day = puzzle_day(request.args.get("date"))
+    if day is None:
+        return jsonify(error="That puzzle isn\u2019t available."), 400
     with db.connect() as conn:
         # The answer (joker_id) is deliberately never selected, so it cannot reach the browser.
-        row = conn.execute(
-            "SELECT puzzle_date, puzzle_date - (SELECT min(puzzle_date) FROM daily_puzzles) + 1"
-            " FROM daily_puzzles WHERE puzzle_date = %s", [day]).fetchone()
+        row = conn.execute(f"SELECT {NUMBER} FROM daily_puzzles WHERE puzzle_date = %s", [day]).fetchone()
     if row is None:
-        return jsonify(error="No puzzle is scheduled for today."), 503
-    return jsonify(date=row[0].isoformat(), number=row[1], max_guesses=MAX_GUESSES)
+        return no_puzzle(day)
+    return jsonify(date=day.isoformat(), number=row[0], max_guesses=MAX_GUESSES, archive=day < today())
+
+
+@app.get("/api/archive")
+def archive():
+    """Every puzzle before today, newest first: dates and numbers only, never an answer (FR-16)."""
+    with db.connect() as conn:
+        rows = conn.execute(f"SELECT puzzle_date, {NUMBER} FROM daily_puzzles WHERE puzzle_date < %s"
+                            " ORDER BY puzzle_date DESC", [today()]).fetchall()
+    return jsonify(puzzles=[dict(date=d.isoformat(), number=n) for d, n in rows])
 
 
 @app.get("/api/jokers")
@@ -105,19 +153,22 @@ def record_round(conn, user_id, day, won):
 
 @app.post("/api/progress")
 def progress():
-    """Register the browser's player on page load and return today's guesses and their stats, so a
-    reload or a return visit picks up where it left off. Only the token is stored; no personal details."""
-    token = token_from(request.get_json(silent=True) or {})
+    """Register the browser's player on page load and return their guesses for the puzzle (today's, or
+    an archive date) and their stats, so a reload or a return visit picks up where it left off.
+    Only the token is stored; no personal details."""
+    body = request.get_json(silent=True) or {}
+    token, day = token_from(body), puzzle_day(body.get("date"))
     if token is None:
         return jsonify(error="Missing player token."), 400
-    day = today()
+    if day is None:
+        return jsonify(error="That puzzle isn\u2019t available."), 400
     with db.connect() as conn:
         user_id = player_id(conn, token)
         answer = conn.execute("SELECT joker_id FROM daily_puzzles WHERE puzzle_date = %s", [day]).fetchone()
         rows = conn.execute(
             "SELECT joker_id, guess_number FROM guesses WHERE user_id = %s AND puzzle_date = %s"
             " ORDER BY guess_number", [user_id, day]).fetchall()
-        record = stats(conn, user_id, day)
+        record = stats(conn, user_id, today())
     if answer is None:
         return jsonify(guesses=[], stats=record)
     return jsonify(guesses=[result(joker_by_id(j), n, answer[0]) for j, n in rows], stats=record)
@@ -129,6 +180,8 @@ def guess():
     token, name = token_from(body), body.get("name")
     if token is None:
         return jsonify(error="Missing player token."), 400
+    if too_fast(token):
+        return jsonify(error="Slow down a little and try again in a few seconds."), 429
     if not isinstance(name, str) or not name.strip():
         return jsonify(error="Type a joker name first."), 400
 
@@ -136,21 +189,23 @@ def guess():
     if joker is None:
         return jsonify(error="\u201c{}\u201d isn\u2019t a joker.".format(name.strip()[:40])), 400
 
-    day = today()
+    day = puzzle_day(body.get("date"))
+    if day is None:
+        return jsonify(error="That puzzle isn\u2019t available."), 400
     with db.connect() as conn:
         answer = conn.execute("SELECT joker_id FROM daily_puzzles WHERE puzzle_date = %s", [day]).fetchone()
         if answer is None:
-            return jsonify(error="No puzzle is scheduled for today."), 503
+            return no_puzzle(day)
         user_id = player_id(conn, token)
         solved = conn.execute(
             "SELECT 1 FROM guesses WHERE user_id = %s AND puzzle_date = %s AND is_correct",
             [user_id, day]).fetchone()
         if solved:
-            return jsonify(error="You already solved today\u2019s puzzle."), 409
+            return jsonify(error="You already solved this puzzle."), 409
         used = conn.execute(
             "SELECT count(*) FROM guesses WHERE user_id = %s AND puzzle_date = %s", [user_id, day]).fetchone()[0]
         if used >= MAX_GUESSES:
-            return jsonify(error="You\u2019re out of guesses for today."), 409
+            return jsonify(error="You\u2019re out of guesses for this puzzle."), 409
         repeat = conn.execute(
             "SELECT 1 FROM guesses WHERE user_id = %s AND puzzle_date = %s AND joker_id = %s",
             [user_id, day, joker["id"]]).fetchone()
@@ -164,7 +219,7 @@ def guess():
             " WHERE user_id = %s AND puzzle_date = %s RETURNING guess_number",
             [user_id, day, joker["id"], joker["id"] == answer[0], user_id, day]).fetchone()[0]
         shown = result(joker, number, answer[0])
-        if shown["solved"] or shown["lost"]:
+        if (shown["solved"] or shown["lost"]) and day == today():  # archive rounds leave the streak alone
             record_round(conn, user_id, day, shown["solved"])
             shown["stats"] = stats(conn, user_id, day)
     return jsonify(shown), 201
