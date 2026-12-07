@@ -301,6 +301,10 @@ h1 {
 .result.loss { border-color: var(--red); box-shadow: 0 6px 0 var(--red-edge); }
 .result.loss h2 { color: #ff8a82; }
 
+.share { margin-top: 0.8rem; }
+.share-grid { margin: 0 0 0.6rem; font: 1rem/1.45 system-ui, sans-serif; letter-spacing: 0.15em; }
+.share-status { margin: 0.4rem 0 0; font-size: 0.9rem; color: var(--muted); min-height: 1.2em; }
+
 /* ---------- Board ---------- */
 
 .board { margin-top: 1.5rem; }
