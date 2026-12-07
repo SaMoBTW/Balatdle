@@ -28,7 +28,8 @@ CREATE TABLE users (
     current_streak INTEGER     NOT NULL DEFAULT 0,
     max_streak     INTEGER     NOT NULL DEFAULT 0,
     games_played   INTEGER     NOT NULL DEFAULT 0,
-    games_won      INTEGER     NOT NULL DEFAULT 0
+    games_won      INTEGER     NOT NULL DEFAULT 0,
+    last_win_date  DATE                           -- the streak carries on only from yesterday's win
 );
 
 CREATE TABLE guesses (

@@ -328,6 +328,47 @@ function GuessCard({ guess }) {
   )
 }
 
+/* ---------- Pop-up panel (native dialog: Escape and focus handling come built in) ---------- */
+
+function Panel({ id, title, panelRef, children }) {
+  return (
+    <dialog
+      ref={panelRef}
+      className="panel"
+      aria-labelledby={`${id}-title`}
+      onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} // click outside to close
+    >
+      <div className="panel-head">
+        <h2 id={`${id}-title`}>{title}</h2>
+        <button type="button" className="close" onClick={() => panelRef.current.close()} aria-label="Close">
+          <PixelIcon name="none" />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  )
+}
+
+function Stats({ stats }) {
+  const rows = [
+    ['Played', stats.played],
+    ['Won', stats.won],
+    ['Win %', stats.win_percent],
+    ['Current streak', stats.current_streak],
+    ['Longest streak', stats.max_streak],
+  ]
+  return (
+    <dl className="stats">
+      {rows.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 /* ---------- Page ---------- */
 
 export default function App() {
@@ -337,6 +378,8 @@ export default function App() {
   const [loadError, setLoadError] = useState(null)
   const [guesses, setGuesses] = useState([])
   const [message, setMessage] = useState('')
+  const [stats, setStats] = useState(null)
+  const statsRef = useRef(null)
   const win = guesses.find((g) => g.solved)
   const loss = guesses.find((g) => g.lost)
   const resultRef = useRef(null)
@@ -353,6 +396,7 @@ export default function App() {
         setPuzzle(p)
         setJokers(j.jokers)
         setGuesses(saved.guesses.slice().reverse()) // newest first, as new guesses are added
+        setStats(saved.stats)
       })
       .catch((err) => setLoadError(err.message))
   }, [token])
@@ -371,6 +415,7 @@ export default function App() {
         body: JSON.stringify({ token, name }),
       })
       setGuesses((prev) => [{ ...saved, fresh: !prefersReducedMotion() }, ...prev])
+      if (saved.stats) setStats(saved.stats) // sent once the round is over
       return true
     } catch (err) {
       setMessage(err.message)
@@ -387,7 +432,17 @@ export default function App() {
         <header>
           <h1>Balatdle</h1>
           <p className="meta">{loadError ?? (puzzle ? `Puzzle #${puzzle.number} · ${day}` : 'Loading today’s puzzle…')}</p>
+          <nav className="toolbar" aria-label="Game menu">
+            <button type="button" className="chip" onClick={() => statsRef.current.showModal()} disabled={!stats}>
+              Stats
+            </button>
+          </nav>
         </header>
+
+        <Panel id="stats" title="Your stats" panelRef={statsRef}>
+          {stats && <Stats stats={stats} />}
+          <p className="panel-note">A streak counts days in a row that you solved. A loss or a missed day starts it over.</p>
+        </Panel>
 
         <JokerPicker
           jokers={jokers}

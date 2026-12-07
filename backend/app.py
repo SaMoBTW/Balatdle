@@ -2,7 +2,7 @@
 
 Usage:  .venv/bin/flask --app app run --port 5001
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import Flask, jsonify, request
@@ -80,10 +80,33 @@ def result(joker, number, answer_id):
     return shown
 
 
+def stats(conn, user_id, day):
+    """The player's record, read from their own row rather than recounted from past guesses.
+    A streak only survives if the last win was today or yesterday."""
+    played, won, streak, best, last_win = conn.execute(
+        "SELECT games_played, games_won, current_streak, max_streak, last_win_date FROM users WHERE id = %s",
+        [user_id]).fetchone()
+    alive = last_win is not None and last_win >= day - timedelta(days=1)
+    return dict(played=played, won=won, win_percent=round(100 * won / played) if played else 0,
+                current_streak=streak if alive else 0, max_streak=best)
+
+
+def record_round(conn, user_id, day, won):
+    """Count a finished round. A win continues the streak only if the player also won yesterday;
+    a loss ends it."""
+    streak, last_win = conn.execute(
+        "SELECT current_streak, last_win_date FROM users WHERE id = %s FOR UPDATE", [user_id]).fetchone()
+    streak = (streak + 1 if last_win == day - timedelta(days=1) else 1) if won else 0
+    conn.execute(
+        "UPDATE users SET games_played = games_played + 1, games_won = games_won + %s, current_streak = %s,"
+        " max_streak = GREATEST(max_streak, %s), last_win_date = coalesce(%s, last_win_date) WHERE id = %s",
+        [int(won), streak, streak, day if won else None, user_id])
+
+
 @app.post("/api/progress")
 def progress():
-    """Register the browser's player on page load and return today's guesses, so a reload
-    or a return visit picks up where it left off. Only the token is stored; no personal details."""
+    """Register the browser's player on page load and return today's guesses and their stats, so a
+    reload or a return visit picks up where it left off. Only the token is stored; no personal details."""
     token = token_from(request.get_json(silent=True) or {})
     if token is None:
         return jsonify(error="Missing player token."), 400
@@ -94,9 +117,10 @@ def progress():
         rows = conn.execute(
             "SELECT joker_id, guess_number FROM guesses WHERE user_id = %s AND puzzle_date = %s"
             " ORDER BY guess_number", [user_id, day]).fetchall()
+        record = stats(conn, user_id, day)
     if answer is None:
-        return jsonify(guesses=[])
-    return jsonify(guesses=[result(joker_by_id(j), n, answer[0]) for j, n in rows])
+        return jsonify(guesses=[], stats=record)
+    return jsonify(guesses=[result(joker_by_id(j), n, answer[0]) for j, n in rows], stats=record)
 
 
 @app.post("/api/guess")
@@ -139,4 +163,8 @@ def guess():
             " SELECT %s, %s, %s, coalesce(max(guess_number), 0) + 1, %s FROM guesses"
             " WHERE user_id = %s AND puzzle_date = %s RETURNING guess_number",
             [user_id, day, joker["id"], joker["id"] == answer[0], user_id, day]).fetchone()[0]
-    return jsonify(result(joker, number, answer[0])), 201
+        shown = result(joker, number, answer[0])
+        if shown["solved"] or shown["lost"]:
+            record_round(conn, user_id, day, shown["solved"])
+            shown["stats"] = stats(conn, user_id, day)
+    return jsonify(shown), 201

@@ -1,4 +1,4 @@
-"""Checks the backend side of US-2 to US-6 against a throwaway database.
+"""Checks the backend side of US-2 to US-7 against a throwaway database.
 
 Usage:  createdb balatdle_test && python test_app.py
 """
@@ -162,7 +162,7 @@ def players():
 # a first visit creates the player record before any guess is made
 assert "fresh-visitor" not in players()
 fresh = progress("fresh-visitor")
-assert fresh.status_code == 200 and fresh.get_json() == {"guesses": []}
+assert fresh.status_code == 200 and fresh.get_json()["guesses"] == []
 assert "fresh-visitor" in players()
 
 # a mid-round reload gets back every guess with the same feedback it had when it was made
@@ -172,11 +172,11 @@ assert [g["number"] for g in mid] == [1, 2] and not any(g["solved"] for g in mid
 # returning after a win restores the finished round, including the winning guess
 done = progress("player-one").get_json()["guesses"]
 assert [g["name"] for g in done] == [wrong, answer_name] and done[-1]["solved"]
-assert done[0] == first.get_json() and done[1] == second.get_json()
+assert done[0] == first.get_json() and done[1] == {k: v for k, v in second.get_json().items() if k != "stats"}
 
 # the next day starts empty for the same player
 api.today = lambda: DAY + timedelta(days=1)
-assert progress("player-one").get_json() == {"guesses": []}
+assert progress("player-one").get_json()["guesses"] == []
 api.today = lambda: DAY
 
 # no token, no record
@@ -186,7 +186,8 @@ assert client.post("/api/progress", json={}).status_code == 400
 with db.connect() as conn:
     columns = {r[0] for r in conn.execute(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'users'")}
-assert columns == {"id", "token", "created_at", "current_streak", "max_streak", "games_played", "games_won"}, columns
+assert columns == {"id", "token", "created_at", "current_streak", "max_streak", "games_played", "games_won",
+                   "last_win_date"}, columns
 
 # ---- guess limit: 8 per player per day ----
 wrongs = [n for n in names["names"] if n != answer_name][:9]
@@ -205,4 +206,47 @@ assert ninth.status_code == 409 and "out of guesses" in ninth.get_json()["error"
 restored = progress("unlucky").get_json()["guesses"]
 assert len(restored) == 8 and restored[-1]["lost"] and restored[-1]["answer"] == answer_name
 
-print("US-2 to US-6 and guess-limit backend checks passed.")
+# ---- US-7: streak and statistics ----
+def answer_on(day):
+    with db.connect() as conn:
+        return conn.execute("SELECT name FROM jokers JOIN daily_puzzles ON joker_id = id WHERE puzzle_date = %s",
+                            [day]).fetchone()[0]
+
+
+def stats_of(token):
+    return progress(token).get_json()["stats"]
+
+
+# a brand-new player starts at zero
+assert stats_of("newcomer") == {"played": 0, "won": 0, "win_percent": 0, "current_streak": 0, "max_streak": 0}
+
+# a finished round sends back the updated stats; a round still going does not
+assert "stats" not in first.get_json()
+assert second.get_json()["stats"] == {"played": 1, "won": 1, "win_percent": 100, "current_streak": 1, "max_streak": 1}
+assert body["stats"] == {"played": 1, "won": 0, "win_percent": 0, "current_streak": 0, "max_streak": 0}
+
+# winning on back-to-back days grows the streak
+for offset in (0, 1):
+    api.today = lambda offset=offset: DAY + timedelta(days=offset)
+    assert guess(answer_on(DAY + timedelta(days=offset)), token="streaker").status_code == 201
+assert stats_of("streaker") == {"played": 2, "won": 2, "win_percent": 100, "current_streak": 2, "max_streak": 2}
+
+# missing a day resets the current streak but keeps the longest one
+api.today = lambda: DAY + timedelta(days=3)
+assert stats_of("streaker")["current_streak"] == 0 and stats_of("streaker")["max_streak"] == 2
+assert guess(answer_on(DAY + timedelta(days=3)), token="streaker").get_json()["stats"]["current_streak"] == 1
+
+# a lost round also ends the streak
+api.today = lambda: DAY + timedelta(days=4)
+misses = [n for n in names["names"] if n != answer_on(DAY + timedelta(days=4))][:8]
+for name in misses:
+    last = guess(name, token="streaker").get_json()
+assert last["stats"] == {"played": 4, "won": 3, "win_percent": 75, "current_streak": 0, "max_streak": 2}
+
+# stats are read from the player's own row, so clearing their guess history does not change them
+with db.connect() as conn:
+    conn.execute("DELETE FROM guesses WHERE user_id = (SELECT id FROM users WHERE token = 'streaker')")
+assert stats_of("streaker") == last["stats"]
+api.today = lambda: DAY
+
+print("US-2 to US-7 and guess-limit backend checks passed.")

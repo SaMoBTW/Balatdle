@@ -34,6 +34,7 @@ erDiagram
         INTEGER     max_streak
         INTEGER     games_played
         INTEGER     games_won
+        DATE        last_win_date
     }
     GUESSES {
         INTEGER     id PK
@@ -52,6 +53,6 @@ erDiagram
 
 **daily_puzzles** uses the date itself as the primary key, so there can only ever be one puzzle per day. The answer is a foreign key to `jokers`, and it is never sent to the browser. The backend reads it when checking a guess.
 
-**users** identifies a player by a random token that the browser keeps in local storage. There is no account and no password. Streak and win counts are stored on the row so the stats endpoint is a single read instead of a scan over every past guess.
+**users** identifies a player by a random token that the browser keeps in local storage. There is no account and no password. Streak and win counts are stored on the row so the stats endpoint is a single read instead of a scan over every past guess. `last_win_date` is the last day the player solved, so the server can tell whether the streak carries on from yesterday or has to start over.
 
 **guesses** records one row per attempt. The unique constraint on (user_id, puzzle_date, guess_number) stops the same attempt from being written twice, and the index on (user_id, puzzle_date) covers the query that loads a player's progress for today.
