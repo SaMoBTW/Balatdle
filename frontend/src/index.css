@@ -137,6 +137,30 @@ h1 {
 @media (min-width: 30rem) { .stats { grid-template-columns: repeat(5, 1fr); } }
 .stats div { display: flex; flex-direction: column-reverse; align-items: center; padding: 0.6rem 0.3rem; border-radius: 0.7rem; background: var(--inset); box-shadow: 0 3px 0 var(--panel-edge); text-align: center; }
 .stats dd { margin: 0; font-size: 2rem; font-weight: 700; line-height: 1.1; color: var(--gold); }
+
+.archive {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.5rem;
+  max-height: min(55vh, 24rem);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.archive a {
+  display: block;
+  padding: 0.5rem 0.7rem;
+  color: inherit;
+  text-decoration: none;
+  background: var(--inset);
+  border-radius: 0.6rem;
+}
+
+.archive a:hover, .archive a[aria-current] { color: var(--gold); }
+.archive-number { color: var(--gold); font-weight: 700; }
+a.chip { text-decoration: none; }
 .stats dt { font-size: 0.85rem; color: var(--muted); }
 
 /* ---------- Guess field and suggestions ---------- */

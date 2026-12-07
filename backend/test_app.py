@@ -1,4 +1,4 @@
-"""Checks the backend side of US-2 to US-7 against a throwaway database.
+"""Checks the backend side of US-2 to US-9 and the rate limit against a throwaway database.
 
 Usage:  createdb balatdle_test && python test_app.py
 """
@@ -45,18 +45,19 @@ assert api.today(datetime(2026, 10, 11, 19, 0, tzinfo=est)) == date(2026, 10, 12
 
 client = api.app.test_client()
 api.today = lambda: DAY
+real_limit, api.GUESS_LIMIT = api.GUESS_LIMIT, 1000  # the rate limit has its own check at the end
 
 # two players on the same date get the same puzzle
 first, second = client.get("/api/puzzle"), client.get("/api/puzzle")
-assert first.status_code == 200 and first.get_json() == second.get_json() == {"date": "2026-10-11", "number": 1, "max_guesses": 8}
+assert first.status_code == 200 and first.get_json() == second.get_json() == {"date": "2026-10-11", "number": 1, "max_guesses": 8, "archive": False}
 
 # the response carries the date and number only, never the answer
-assert set(first.get_json()) == {"date", "number", "max_guesses"}
+assert set(first.get_json()) == {"date", "number", "max_guesses", "archive"}
 assert answer_name not in first.get_data(as_text=True)
 
 # the next day is a different, later puzzle
 api.today = lambda: DAY + timedelta(days=1)
-assert client.get("/api/puzzle").get_json() == {"date": "2026-10-12", "number": 2, "max_guesses": 8}
+assert client.get("/api/puzzle").get_json() == {"date": "2026-10-12", "number": 2, "max_guesses": 8, "archive": False}
 
 # a day with nothing scheduled is a clear error, not a crash
 api.today = lambda: DAY - timedelta(days=1)
@@ -249,4 +250,60 @@ with db.connect() as conn:
 assert stats_of("streaker") == last["stats"]
 api.today = lambda: DAY
 
-print("US-2 to US-7 and guess-limit backend checks passed.")
+# ---- US-9: archive of past puzzles ----
+api.today = lambda: DAY + timedelta(days=2)
+older = DAY.isoformat()
+
+# the archive lists earlier days, newest first, with dates and numbers only
+assert client.get("/api/archive").get_json()["puzzles"] == [
+    {"date": (DAY + timedelta(days=1)).isoformat(), "number": 2}, {"date": older, "number": 1}]
+
+# a past puzzle opens by date and says it is from the archive
+assert client.get(f"/api/puzzle?date={older}").get_json() == {"date": older, "number": 1, "max_guesses": 8, "archive": True}
+
+# future and malformed dates are refused, so no answer can be played early
+tomorrow = (DAY + timedelta(days=3)).isoformat()
+assert client.get(f"/api/puzzle?date={tomorrow}").status_code == 400
+assert client.get("/api/puzzle?date=soon").status_code == 400
+before = guess_count()
+early = client.post("/api/guess", json={"token": "archivist", "name": answer_on(DAY + timedelta(days=3)), "date": tomorrow})
+assert early.status_code == 400 and guess_count() == before
+
+# a date before the first puzzle has nothing to play
+assert client.get(f"/api/puzzle?date={(DAY - timedelta(days=1)).isoformat()}").status_code == 404
+
+
+def archive_guess(name):
+    return client.post("/api/guess", json={"token": "archivist", "name": name, "date": older})
+
+
+# an archive round plays the same way: feedback, a win, then no more guesses
+miss = archive_guess(wrong)
+assert miss.status_code == 201 and miss.get_json()["number"] == 1 and len(miss.get_json()["feedback"]) == 6
+won = archive_guess(answer_name)
+assert won.status_code == 201 and won.get_json()["solved"] is True
+assert archive_guess(other).status_code == 409
+
+# it comes back on reload, and today's round is untouched
+assert [g["name"] for g in client.post("/api/progress", json={"token": "archivist", "date": older}).get_json()["guesses"]] == [wrong, answer_name]
+assert progress("archivist").get_json()["guesses"] == []
+
+# an archive win does not count toward the streak or the stats
+assert "stats" not in won.get_json()
+assert stats_of("archivist") == {"played": 0, "won": 0, "win_percent": 0, "current_streak": 0, "max_streak": 0}
+api.today = lambda: DAY
+
+# ---- NFR-3: one token cannot fire off guesses quickly ----
+api.GUESS_LIMIT = real_limit
+before = guess_count()
+for _ in range(real_limit):
+    assert guess("Jimbo the Great", token="speedy").status_code == 400  # bad names count toward the limit too
+fast = guess(wrong, token="speedy")
+assert fast.status_code == 429 and guess_count() == before
+# another token is not held up
+assert guess(wrong, token="patient").status_code == 201
+# once the window has passed, the token can guess again
+api.recent_guesses["speedy"] = [t - api.GUESS_WINDOW for t in api.recent_guesses["speedy"]]
+assert guess(wrong, token="speedy").status_code == 201
+
+print("US-2 to US-9, guess-limit and rate-limit backend checks passed.")
